@@ -3,7 +3,7 @@ import requests
 URL = "https://openlibrary.org/search.json"
 HEADERS = {"User-Agent": "BedtimeBookFinder/0.1 (you@example.com)"}
 params = {
-    "q": "monster trucks",
+    "q": "dragons",
     "fields": "key,title,author_name,first_publish_year,cover_i",
     "limit": 3,
 }
