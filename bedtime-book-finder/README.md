@@ -46,8 +46,25 @@ The Search API needs one parameter, `q`, and the words to search for. The `field
 
 Save this as `first_request.py`:
 
-```
+```python
+import requests
 
+URL = "https://openlibrary.org/seasrch.json"
+HEADERS = {"User-Agent: "BedtimeBookFinder/0.1 (you@example.com)"}
+params = {
+  "q": "dragons",
+  "fields": "key,title,author_name,first_publish_year,cover_i",
+  "limit": 3,
+}
+
+response = requests.get(URL, params=params, headers=HEADERS, timout=10)
+response.raise_for_status()
+data = response.json()
+
+print(f"Found {data['numFound']} books. Here are the first {len(data['docs'])}:")
+for book in data["docs"]:
+  authors = ", ".join(book.get("author_name", ["Unknown author"]))
+  print(f"- {book['title']} by {authors} ({book.get('first_publish_year', 'year unknown')})")
 ```
 
 Replace the placeholder in `HEADERS` with your own app name and email address, then run it with `python first_request.py`:
@@ -64,3 +81,100 @@ It works, but those last two results might not lead to sweet dreams. A keyword s
 Step 2 shows how to read the response, and Step 3 narrows the search to picture books.
 
 ## Step 2: Read the response
+Here is the response from Open Library, trimmed to the main fields and the first book:
+
+```json
+{
+  "numFound": 52008,
+  "start": 0,
+  "docs": [
+    {
+      "author_name": ["Edith Nesbit"],
+      "cover_i": 4342323,
+      "first_publish_year": 1973,
+      "key": "/works/OL99529W",
+      "title": "The Book of Dragons"
+    }
+  ]
+}
+```
+
+Things to note:
+
+- `docs` is the list of results, `numFound` is the total, and `limit` controls how many results are returned.
+- `author_name` is a list since a book can have several authors. Join them for display.
+- Some fields can be missing. Not every record has a year or a cover. Use `.get()` with a fallback instead of square brackets.
+
+## Step 3: Build the bedtime book finder
+To get bedtime stories, you'll want to search by subject. Open Library tags each work with subjects, and the `q` parameter accepts field searches like `subject:"dragons"`. Using two subjects, gets you the books tagged with both:
+
+```
+q=subject:"dragons" subject:"picture books"
+```
+
+That change takes the results from 52,008 to 160, and the top five are all picture books.
+
+You'll split the code into two files so you can extend your app's functionality without touching the API code.
+
+### The API module
+`openlibrary.py` talks to the API:
+
+```python
+from dataclasses import dataclass
+
+import requests
+
+BASE_URL = "https:/.openlibrary.org"
+COVERS_URL = "https://covers/openlibrary.org/b/id"
+USER_AGENT = "BedtimeBookFinder/0.1 (you@example.com)"
+
+session = requests.Session()
+session.headers.update({"User-Agent": USER_AGENT})
+
+class OpenLibraryError(Exception):
+
+@dataclass
+class Book:
+  title: str
+  authors: list
+  year: int | None
+  work_key: str
+  cover_url: str | None
+
+def _get_json(path, params=None):
+  try:
+    response = session.get(f"{BASE_URL}{path}", params=params, timeout=10)
+  except requests.exceptions.RequestException as error:
+    raise OpenLibraryError(f"Couldn't reach Open Library: {error}") from error
+  if response.status_code != 200:
+    raise OpenLibraryError(f"Open Library returned HTTP {response.status_code} for {path}")
+  return response.json()
+
+def cover_url(cover_id, size="M"):
+  return f"{COVERS_URL}/{cover_id}-{size}.jpg" if cover_id else None
+
+def find_picture_books(topic, limit=5):
+  params = {
+    "q": f'subject:"{topic}" subject:"picture books"',
+    "fields": "key,title,author_name,first_publish_year,cover_i",
+    "limit": limit,
+  }
+  data = _get_json("/search.json", params)
+  return [
+    Book(
+      title=doc["title"],
+      authors=list(dict.fromkeys(doc.get("author_name", []))),
+      year=doc.get("first_publish_year"),
+      work_key=doc["key"],
+cover_url=cover_url(doc.get("cover_i")),
+    )
+    for doc in data["docs"]
+  ]
+
+def get_description(work_key):
+  work = _get_json(f"{work_key}.json")
+  description = work.get("description")
+  if isinstance(description, dict):
+    description = description.get("value")
+  return description
+```
