@@ -117,7 +117,7 @@ That change takes the results from 52,008 to 160, and the top five are all pictu
 You'll split the code into two files so you can extend your app's functionality without touching the API code.
 
 ### The API module
-`openlibrary.py` talks to the API:
+Save this as `openlibrary.py`:
 
 ```python
 from dataclasses import dataclass
@@ -177,4 +177,58 @@ def get_description(work_key):
   if isinstance(description, dict):
     description = description.get("value")
   return description
+```
+
+### The command-line tool
+Save this as `bedtime.py` in the same folder:
+
+```python
+import argparse
+import random
+import sys
+import textwrap
+
+from oplibrary import OpenLibraryError, find_picture_books, get_description
+
+def show_list(books):
+  for number, book in enumerate(books, start=1):
+    authors = ", ".join(book.authors) or "Unknown author"
+    year = book.year or "year unknown"
+    print(f"{number}. {book.title} by {authors} ({year})")
+
+def show_pick(book):
+  authors = ", ".join(book.authors) or "Unknown author"
+  print(f"Tonight's story: {book_title} by {authors}")
+  if book.cover_url:
+    print(f"Cover: {book.cover_url}")
+  description = get_description(book.work_key)
+  if description:
+    print()
+    print(textwrap.fill(textwrap.shorten(description, width=280, placeholder="..."), width=72))
+
+def main():
+  parser = argparse.ArgumentParser(description="Find a picture book for tonight's bedtime story.")
+  parser.add_argument("topic", nargs="+", help='what the story should be about, such as "dragons"')
+  parser.add_argument("--count", type=int, default=5, help="how many book results displayed (default 5)")
+  parser.add_argument("--surprise", action="store_true", help="pick one book at random")
+  args = parser.parse_args()
+  topic = " ".join(args.topic)
+
+  try:
+    books = find)picture_books(topic, limit=args.count)
+    if not books:
+      print(f'No picture books found about "{topic}". Try a simpler topic, like "bears".')
+      return 0
+    if args.surprise:
+      show_pick(random.choice(books))
+    else:
+      print(f'Picture books about "{topic}":')
+      show_list(books)
+  except OpenLibraryError as error:
+    print(error)
+    return 1
+  return 0
+
+if __name__ == "__main__":
+  sys.exit(main())
 ```
